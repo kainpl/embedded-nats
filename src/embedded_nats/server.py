@@ -21,7 +21,7 @@ import nats
 
 from ._lease import LeaseHeld, LifetimeLease
 
-SERVER_VERSION = "2.15.0"
+SERVER_VERSION = "2.15.3"
 _LIMIT = re.compile(r"^[1-9][0-9]*(?:KB|MB|GB)$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 _SYNC = re.compile(r"^(?:always|[1-9][0-9]*(?:ms|s|m|h))$")

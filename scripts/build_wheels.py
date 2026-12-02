@@ -14,9 +14,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM_TAG = "v2.15.0"
-UPSTREAM_COMMIT = "eb763679aa3c24a40dcd3012aa046ad1996d851c"
-GO_VERSION = "go1.26.10"
+UPSTREAM_TAG = "v2.15.3"
+UPSTREAM_COMMIT = "2a9066eb57ff4aa50d8e6a979bdfbd6a8b9db251"
+GO_VERSION = "go1.26.11"
 TARGETS = {
     "linux_amd64": ("linux", "amd64", "", "manylinux_2_17_x86_64"),
     "linux_arm64": ("linux", "arm64", "", "manylinux_2_17_aarch64"),
@@ -123,7 +123,7 @@ def main() -> None:
             if binary.open("rb").read(4)[: len(expected_magic)] != expected_magic:
                 raise RuntimeError(f"Wrong binary header for {target}")
             build_info = checked(["go", "version", "-m", str(binary)], cwd=source)
-            if "v2.15.0+dirty" in build_info or "vcs.modified=true" in build_info:
+            if f"{UPSTREAM_TAG}+dirty" in build_info or "vcs.modified=true" in build_info:
                 raise RuntimeError(f"The {target} binary was built from a dirty source checkout")
             modules = []
             license_dir = package / "licenses"

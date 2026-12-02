@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.15.3.0 — 2026-12-02
+
+- Update the bundled NATS server from 2.15.0 to 2.15.3 and build it with
+  Go 1.26.11. This brings upstream's bug fixes and newer module dependencies
+  (`golang.org/x/crypto` 0.58.0, `golang.org/x/sys` 0.50.0, `nats-io/jwt`
+  2.8.3, `nats-io/nkeys` 0.4.17) and the Go standard-library security fixes
+  through 1.26.11. The managed-server API, the pinned `nats-py` and the
+  macOS 12 platform minimum are unchanged.
+
 ## 2.15.0.3 — 2026-10-25
 
 - Rebuild the pinned NATS server with Go 1.26.10 to include standard-library

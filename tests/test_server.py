@@ -29,7 +29,7 @@ def test_lifecycle_auth_and_lock(tmp_path: Path) -> None:
     with first as server:
         assert server is first
         assert server.start() is first
-        assert server_version() == "2.15.0"
+        assert server_version() == "2.15.3"
         assert server.pid > 0
         assert server.port > 0
         assert server.auth_token not in server.url
