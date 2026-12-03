@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.15.3.1 — 2026-12-04
+
+- Recover a crashed broker after a reboot or remount on ZFS, btrfs and other
+  filesystems that number their device at mount time. Recovery compared the
+  fence file's device number as well as its inode; the same file reported a
+  new device after the remount, so every later start refused with
+  `lease_identity_changed` until the runtime directory was moved aside by
+  hand. Recovery now proves the fence by its inode. A copied or replaced
+  fence file is still refused.
+
 ## 2.15.3.0 — 2026-12-02
 
 - Update the bundled NATS server from 2.15.0 to 2.15.3 and build it with

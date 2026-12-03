@@ -359,7 +359,11 @@ class NatsServer:
         except OSError:
             raise self._recovery("lease_unavailable") from None
         if recorded is not None:
-            if recorded["lease_identity"] != self._lease.identity:
+            # The file is the same file when its inode is. The device number is not part of that proof: on
+            # ZFS and btrfs (and through some container mounts) it is assigned at mount time, so the very same
+            # file reports another st_dev after a reboot or a remount, and every later start would refuse.
+            # A copied or replaced fence file is a new inode and is still refused.
+            if recorded["lease_identity"][1] != self._lease.identity[1]:
                 raise self._recovery("lease_identity_changed")
             # Kernel exclusion on the exact inherited file, not process visibility.
             try:

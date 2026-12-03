@@ -223,6 +223,20 @@ def test_cleanup_refuses_unexpected_directory_without_partial_deletion(tmp_path)
     assert server.recovery_marker_path.read_bytes() == marker
 
 
+def test_same_fence_on_a_remounted_device_is_recovered(tmp_path):
+    # ZFS and btrfs assign st_dev at mount time: after a reboot the same fence file reports another device.
+    server = NatsServer(tmp_path / "store").start()
+    crash(server)
+    path = server.recovery_marker_path
+    record = json.loads(path.read_text())
+    generation = record["generation"]
+    record["lease_identity"][0] += 1
+    path.write_text(json.dumps(record))
+    with NatsServer(server.store_dir, recover_stale=True) as recovered:
+        assert recovered.recovered_generation == generation
+        assert not (server.store_dir / ".runtime" / generation).exists()
+
+
 def test_copied_store_requires_manual_recovery(tmp_path):
     server = NatsServer(tmp_path / "original").start()
     crash(server)

@@ -6,7 +6,7 @@ that one server. The project targets Python 3.12+ on Windows x64, Linux
 x86_64/aarch64/armv7l, and macOS x86_64/arm64 (macOS 12+).
 
 The package version tracks the server version plus a packaging revision:
-`2.15.3.0` bundles NATS `2.15.3`, packaging revision 0. No Go toolchain is
+`2.15.3.1` bundles NATS `2.15.3`, packaging revision 1. No Go toolchain is
 needed to install a wheel. The only Python runtime dependency is pinned
 `nats-py` 2.16.0.
 
@@ -73,7 +73,9 @@ delete or replace `.broker.lease`: the persistent file binds the evidence to its
 kernel object. Legacy/corrupt markers, missing/replaced/copied fence files,
 permission errors and live holders still require manual recovery. A copied
 unclean store is not automatically trusted. A reboot releases the kernel fence;
-it does not erase or repair JetStream data. The package removes only old runtime
+it does not erase or repair JetStream data. The fence file is the same file while
+its inode is: a filesystem that numbers its device at mount time (ZFS, btrfs)
+reports another device after a reboot or remount, and recovery still proceeds. The package removes only old runtime
 configuration/port files and the marker, never `jetstream/` or buckets.
 
 `RecoveryRequired.reason` is a diagnostic code; `RecoveryRequired.marker_path`
