@@ -4,11 +4,13 @@
 
 - Add `NatsServer.returncode`: the managed child's exit status once it has
   exited, `None` while it runs and whenever the manager holds no child (before
-  `start()`, after `stop()`, after a failed start). It takes no lock, so an
-  application that notices its connection close can tell from another thread
-  whether the broker itself ended, and with what status, while `start()` or
-  `stop()` runs. The bundled NATS server, the pinned `nats-py` and the rest of
-  the API are unchanged.
+  `start()`, after `stop()`, after a failed start that ended its child). An
+  application that notices its connection close can read it from another
+  thread, even while `start()` or `stop()` runs, to tell whether the broker
+  itself ended and with what status. The read never waits for the manager's
+  lock; on POSIX it takes turns with the manager's own checks of the child, so
+  it never hides a crashed broker from `stop()` or `start()`. The bundled NATS
+  server, the pinned `nats-py` and the rest of the API are unchanged.
 
 ## 2.15.3.1 — 2026-12-04
 

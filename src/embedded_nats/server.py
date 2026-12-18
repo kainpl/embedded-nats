@@ -262,6 +262,11 @@ class NatsServer:
         self.recovered_generation: str | None = None
         self._lease: LifetimeLease | None = None
         self._mutex = threading.RLock()
+        # Every check of the child takes a turn under this lock, and so does each signal sent to it. On POSIX a
+        # Popen.poll() made while another thread polls answers None for a child that is already dead; without the
+        # turn, a returncode read on a watcher thread hides a crash from stop() and start(), and lets a signal go
+        # to a PID the watcher has just reaped. Held only across non-blocking calls, never while anything waits.
+        self._poll_lock = threading.Lock()
         self._store_lock: _StoreLock | None = None
         self._process: subprocess.Popen[bytes] | None = None
         self._generation: str | None = None
@@ -284,13 +289,24 @@ class NatsServer:
     def returncode(self) -> int | None:
         """The managed child's exit status once it has exited, else ``None``.
 
-        ``None`` while the child runs and whenever this manager holds no child: before
-        ``start()``, after ``stop()`` and after a failed start. Reading it takes no lock, so
-        a watcher on another thread may ask while ``start()`` or ``stop()`` runs; it may
-        answer ``None`` for a child that has only just exited.
+        ``None`` while the child runs and whenever this manager holds no child: before ``start()``,
+        after ``stop()``, after a failed start that ended its child. A failed start that could not end
+        its child raises ``RecoveryRequired`` and keeps it; its status appears once it exits. The
+        status is that of the child the manager holds at the moment of the read: a ``start()`` that
+        replaces a crashed child answers for the new one. On POSIX a negative value is the signal that
+        ended the child.
+
+        A watcher on another thread may read it while ``start()`` or ``stop()`` runs. It never waits
+        for the manager's lock, only for a short turn with the manager's own checks of the child, so a
+        read never hides a dead child from them. While ``stop()`` waits for the child, a read may answer
+        ``None`` for a child that has only just exited.
         """
         process = self._process
-        return None if process is None else process.poll()
+        return None if process is None else self._poll(process)
+
+    def _poll(self, process: subprocess.Popen[bytes]) -> int | None:
+        with self._poll_lock:
+            return process.poll()
 
     @property
     def url(self) -> str:
@@ -465,14 +481,16 @@ class NatsServer:
         process = self._process
         if process is None:
             return "not-started"
-        if process.poll() is not None:
-            return "crashed"
+        with self._poll_lock:  # one turn: no other thread reaps the child between the verdict and the signal
+            if process.poll() is not None:
+                return "crashed"
+            process.terminate()
         mode = "forced" if os.name == "nt" else "graceful"
-        process.terminate()
         try:
             process.wait(timeout=self.shutdown_timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
+            with self._poll_lock:
+                process.kill()
             process.wait(timeout=self.shutdown_timeout)
             mode = "forced"
         return mode
@@ -480,7 +498,7 @@ class NatsServer:
     def start(self) -> NatsServer:
         with self._mutex:
             if self._process is not None:
-                if self._process.poll() is None:
+                if self._poll(self._process) is None:
                     return self
                 if not self.recover_stale:
                     raise self._recovery("child_exited")
@@ -543,7 +561,7 @@ class NatsServer:
                 deadline = time.monotonic() + self.startup_timeout
                 last_error: BaseException | None = None
                 while time.monotonic() < deadline:
-                    if self._process.poll() is not None:
+                    if self._poll(self._process) is not None:
                         raise EmbeddedNatsError("NATS child exited during startup")
                     try:
                         port = self._read_port()
@@ -577,12 +595,12 @@ class NatsServer:
             except Exception as exc:
                 try:
                     self._stop_child()
-                    if self._process is None or self._process.poll() is not None:
+                    if self._process is None or self._poll(self._process) is not None:
                         self._cleanup_runtime()
                 except Exception as cleanup_exc:
                     raise RecoveryRequired("NATS startup failed and child ownership remains uncertain") from cleanup_exc
                 finally:
-                    if self._process is None or self._process.poll() is not None:
+                    if self._process is None or self._poll(self._process) is not None:
                         self._lease.close()
                         lock.release()
                         self._store_lock = None
@@ -602,7 +620,7 @@ class NatsServer:
                 self._cleanup_runtime()
                 return mode
             finally:
-                if self._process.poll() is not None:
+                if self._poll(self._process) is not None:
                     if self._lease:
                         self._lease.close()
                     self._process = None

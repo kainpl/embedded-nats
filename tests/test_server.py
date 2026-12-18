@@ -92,6 +92,7 @@ def test_readiness_failure_reaps_child_and_keeps_store(tmp_path: Path, monkeypat
     with pytest.raises(EmbeddedNatsError, match="readiness timed out"):
         server.start()
     assert server._process is None
+    assert server.returncode is None
     assert not (store / "managed-runtime.json").exists()
     assert (store / "jetstream").is_dir()
 
@@ -139,7 +140,7 @@ def test_returncode_names_only_an_exited_child(tmp_path: Path) -> None:
     assert recovered.returncode is None
 
 
-def test_returncode_is_read_without_the_lock_while_stop_runs(tmp_path: Path) -> None:
+def test_returncode_can_be_read_while_stop_runs(tmp_path: Path) -> None:
     server = NatsServer(tmp_path / "store").start()
     seen: set[int | None] = set()
     failures: list[BaseException] = []
@@ -164,6 +165,77 @@ def test_returncode_is_read_without_the_lock_while_stop_runs(tmp_path: Path) -> 
     assert failures == []
     assert all(value is None or isinstance(value, int) for value in seen)
     assert server.returncode is None
+
+
+def test_returncode_never_waits_for_the_managers_lock(tmp_path: Path) -> None:
+    server = NatsServer(tmp_path / "store").start()
+    held, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with server._mutex:
+            held.set()
+            release.wait(10)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(5)
+        answered: list[int | None] = []
+        reader = threading.Thread(target=lambda: answered.append(server.returncode))
+        reader.start()
+        reader.join(timeout=2)
+        waited = reader.is_alive()
+    finally:
+        release.set()
+        holder.join(timeout=5)
+    try:
+        assert not waited
+        assert answered == [None]
+    finally:
+        server.stop()
+
+
+def _prove_dead(process: subprocess.Popen[bytes]) -> None:
+    """Wait until the child is dead without reaping it: a zombie, or already reaped by the watcher."""
+    if os.name == "nt" or not hasattr(os, "waitid"):
+        deadline = time.monotonic() + 5
+        while process.returncode is None and time.monotonic() < deadline:
+            time.sleep(0.01)  # the watcher's reads reap it
+        return
+    try:
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+    except ChildProcessError:
+        pass  # the watcher reaped it first
+
+
+@pytest.mark.parametrize("call", ["stop", "start"])
+def test_a_watchers_reads_never_hide_a_dead_child(tmp_path: Path, call: str) -> None:
+    """On POSIX a Popen.poll() made while another thread polls answers None for a dead child. A watcher reading
+    returncode in a tight loop must still leave stop() and start() their crash verdict and the recovery marker."""
+    server = NatsServer(tmp_path / "store").start()
+    process = server._process
+    assert process is not None
+    done = threading.Event()
+
+    def watch() -> None:
+        while not done.is_set():
+            _ = server.returncode  # each read polls the child
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        os.kill(process.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        _prove_dead(process)
+        with pytest.raises(RecoveryRequired) as refused:
+            server.stop() if call == "stop" else server.start()
+    finally:
+        done.set()
+        watcher.join(timeout=5)
+    assert refused.value.reason == "child_exited"
+    assert server.recovery_marker_path.exists()
+    if call == "start":
+        with pytest.raises(RecoveryRequired):
+            server.stop()  # releases the lease and the store lock of the dead child
 
 
 def test_stale_pid_is_never_adopted(tmp_path: Path) -> None:

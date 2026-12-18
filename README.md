@@ -82,10 +82,13 @@ configuration/port files and the marker, never `jetstream/` or buckets.
 and `server.recovery_marker_path` are public diagnostic paths. These fields contain
 no credentials. A broker that dies during the manager's lifetime still makes
 `stop()` report `RecoveryRequired`; a subsequent opt-in start can recover it.
-`server.returncode` is the child's exit status once it has exited, and `None`
-while it runs and whenever the manager holds no child (before `start()`, after
-`stop()`, after a failed start). It takes no lock: a watcher on another thread
-may read it while `start()` or `stop()` runs, to say how the broker ended.
+`server.returncode` is the child's exit status once it has exited (on POSIX a
+negative value is the signal that ended it), and `None` while it runs and
+whenever the manager holds no child (before `start()`, after `stop()`, after a
+failed start that ended its child). A watcher on another thread may read it
+while `start()` or `stop()` runs, to say how the broker ended: it never waits
+for the manager's lock, and it takes turns with the manager's own checks of the
+child, so a read never hides a crashed broker from `stop()` or `start()`.
 
 This proves broker ownership only. Consumers must independently contain their
 workers and must not delete old staging files just because broker recovery
