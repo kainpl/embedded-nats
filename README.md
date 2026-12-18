@@ -6,7 +6,7 @@ that one server. The project targets Python 3.12+ on Windows x64, Linux
 x86_64/aarch64/armv7l, and macOS x86_64/arm64 (macOS 12+).
 
 The package version tracks the server version plus a packaging revision:
-`2.15.3.1` bundles NATS `2.15.3`, packaging revision 1. No Go toolchain is
+`2.15.3.2` bundles NATS `2.15.3`, packaging revision 2. No Go toolchain is
 needed to install a wheel. The only Python runtime dependency is pinned
 `nats-py` 2.16.0.
 
@@ -82,6 +82,10 @@ configuration/port files and the marker, never `jetstream/` or buckets.
 and `server.recovery_marker_path` are public diagnostic paths. These fields contain
 no credentials. A broker that dies during the manager's lifetime still makes
 `stop()` report `RecoveryRequired`; a subsequent opt-in start can recover it.
+`server.returncode` is the child's exit status once it has exited, and `None`
+while it runs and whenever the manager holds no child (before `start()`, after
+`stop()`, after a failed start). It takes no lock: a watcher on another thread
+may read it while `start()` or `stop()` runs, to say how the broker ended.
 
 This proves broker ownership only. Consumers must independently contain their
 workers and must not delete old staging files just because broker recovery

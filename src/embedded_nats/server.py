@@ -281,6 +281,18 @@ class NatsServer:
         return self._process.pid
 
     @property
+    def returncode(self) -> int | None:
+        """The managed child's exit status once it has exited, else ``None``.
+
+        ``None`` while the child runs and whenever this manager holds no child: before
+        ``start()``, after ``stop()`` and after a failed start. Reading it takes no lock, so
+        a watcher on another thread may ask while ``start()`` or ``stop()`` runs; it may
+        answer ``None`` for a child that has only just exited.
+        """
+        process = self._process
+        return None if process is None else process.poll()
+
+    @property
     def url(self) -> str:
         host = f"[{self.host}]" if ":" in self.host else self.host
         return f"nats://{host}:{self.port}"

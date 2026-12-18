@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import tracemalloc
 from pathlib import Path
@@ -113,6 +114,56 @@ def test_child_crash_requires_manual_recovery(tmp_path: Path) -> None:
     marker.unlink()  # Test-only manual recovery after proving our exact child is gone.
     with NatsServer(store):
         pass
+
+
+def test_returncode_names_only_an_exited_child(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    server = NatsServer(store, recover_stale=True)
+    assert server.returncode is None
+    server.start()
+    assert server.returncode is None
+    process = server._process
+    assert process is not None
+    process.kill()
+    process.wait(timeout=5)
+    assert server.returncode == process.returncode
+    assert server.returncode not in (None, 0)
+    with pytest.raises(RecoveryRequired) as refused:
+        server.stop()
+    assert refused.value.reason == "child_exited"
+    assert server.returncode is None
+    recovered = NatsServer(store, recover_stale=True)
+    with recovered:
+        assert recovered.recovered_generation is not None
+        assert recovered.returncode is None
+    assert recovered.returncode is None
+
+
+def test_returncode_is_read_without_the_lock_while_stop_runs(tmp_path: Path) -> None:
+    server = NatsServer(tmp_path / "store").start()
+    seen: set[int | None] = set()
+    failures: list[BaseException] = []
+    done = threading.Event()
+
+    def watch() -> None:
+        while not done.is_set():
+            try:
+                seen.add(server.returncode)
+            except BaseException as exc:  # noqa: BLE001 - the test reports any failure
+                failures.append(exc)
+                return
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        assert server.stop() in ("graceful", "forced")
+    finally:
+        done.set()
+        watcher.join(timeout=5)
+    assert not watcher.is_alive()
+    assert failures == []
+    assert all(value is None or isinstance(value, int) for value in seen)
+    assert server.returncode is None
 
 
 def test_stale_pid_is_never_adopted(tmp_path: Path) -> None:

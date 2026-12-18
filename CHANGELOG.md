@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.15.3.2 — 2026-12-18
+
+- Add `NatsServer.returncode`: the managed child's exit status once it has
+  exited, `None` while it runs and whenever the manager holds no child (before
+  `start()`, after `stop()`, after a failed start). It takes no lock, so an
+  application that notices its connection close can tell from another thread
+  whether the broker itself ended, and with what status, while `start()` or
+  `stop()` runs. The bundled NATS server, the pinned `nats-py` and the rest of
+  the API are unchanged.
+
 ## 2.15.3.1 — 2026-12-04
 
 - Recover a crashed broker after a reboot or remount on ZFS, btrfs and other
